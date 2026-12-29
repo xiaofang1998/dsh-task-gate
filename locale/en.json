@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Task gate",
-    "description": "Persists a task goal, plan, checklist and verification evidence under .dsh/tasks so work can resume in another session. Completion requires fresh, passing checks unless an explicit configured waiver is recorded."
+    "description": "Persists a task goal, plan, checklist, blockers and verification evidence per project under .dsh/tasks so work can resume in another session. task_verify runs checks through the current agent's pwsh/bash tools with the session's approvals and sandbox; task_complete succeeds only while the verified scope is fresh and every check passes. Default soft enforcement constrains this plugin's completion only, while hard also blocks completion of a bound goal. By default, removing user-specified acceptance items requires approval; waivers are off by default and still require user approval when enabled."
   }
 }
