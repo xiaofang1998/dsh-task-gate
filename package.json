@@ -1,6 +1,6 @@
 {
   "name": "@local/dsh-task-gate",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "type": "module",
   "description": "Durable DSH tasks with disk-backed plans, acceptance gates and verification-bound completion.",

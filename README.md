@@ -1,6 +1,6 @@
 # @local/dsh-task-gate
 
-当前版本：`0.1.1`。本版修复审核清单中的 8 项回归问题，保留原有工具名和架构。
+当前版本：`0.1.2`。本版保留原有工具名和架构，并增加面向其他 DSH 插件的可选只读 `taskGate` 服务。
 
 DSH Cordis 插件，用来把长任务的目标、计划、进度、阻塞和验证结果保存到磁盘。换一个会话后可以用 `task_open` 接着做；只有当前验收范围仍然有效且检查全部通过，`task_complete` 才会写入 `done`。
 
@@ -248,6 +248,10 @@ task_complete({
 - `task_verify` 依赖当前 Agent 根工具集提供 `pwsh` 或 `bash`。命令通过 `ctx.tools.execute` 派发，因此会走 DSH 的 `tools/pre-execute`、审批和沙箱策略，而不是插件自己起进程。
 - 计划文件只用于确定验收范围；修改计划中的文件列表会改变范围，修改计划标题不会影响已有验证哈希。
 - `task_status` 主动查询使用与最终验收一致的内容检查（非 Git 工作区核对完整文件集合与内容哈希），时间戳变化本身不会让验证失效。system prompt 合同为避免每一步扫描文件，仍只依据 `last_verify.valid` 和阶段状态给出下一步。`task_verify`、`task_complete` 和 hard 模式的 `update_goal` 同样核对完整内容哈希，门禁变更导致的失效会立即提示重新验证。
+
+## 可选只读服务
+
+当宿主提供 `ctx.provide` 时，本插件注册 `taskGate` 服务（`version: 1`）。其他插件可通过 `ctx.get('taskGate', false)` 读取，并调用 `current(session)` 获取当前绑定任务的只读状态；没有绑定任务、会话无效或读取失败时返回 `null`。该服务不新增或修改工具，不改变任务门禁、审批和工具披露语义。
 
 ## 开发与测试
 

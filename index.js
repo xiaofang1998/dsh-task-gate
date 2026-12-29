@@ -360,6 +360,22 @@ export function apply(ctx, input = {}) {
   let stopped = false
   const active = () => !stopped && config.enabled
 
+  // Read-only optional service for loosely coupled consumers such as
+  // dsh-codex-memory. It replaces no tool and keeps the existing tool contract.
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('taskGate', {
+      version: 1,
+      current(session) {
+        try {
+          const bound = currentTask(session, ctx)
+          return bound ? statusPayload(bound.task, bound.root, config) : null
+        } catch {
+          return null
+        }
+      },
+    })
+  }
+
   async function taskInit(args, exec) {
     const { session, sessionId, root } = requireSession(exec, ctx)
     const goal = typeof args.goal === 'string' ? args.goal.trim() : ''
