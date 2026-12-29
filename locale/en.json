@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Task gate",
+    "description": "Persists a task goal, plan, checklist and verification evidence under .dsh/tasks so work can resume in another session. Completion requires fresh, passing checks unless an explicit configured waiver is recorded."
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "name": "@local/dsh-task-gate",
+  "version": "0.1.1",
+  "private": true,
+  "type": "module",
+  "description": "Durable DSH tasks with disk-backed plans, acceptance gates and verification-bound completion.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xiaofang1998/dsh-task-gate.git"
+  },
+  "homepage": "https://github.com/xiaofang1998/dsh-task-gate#readme",
+  "bugs": {
+    "url": "https://github.com/xiaofang1998/dsh-task-gate/issues"
+  },
+  "engines": { "dsh": "^0.4.0-rc.1" },
+  "exports": {
+    ".": "./index.js",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "src",
+    "locale",
+    "icon.svg",
+    "cordis.patch.yml",
+    "README.md",
+    "example"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:report": "node tools/run-tests.mjs"
+  },
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

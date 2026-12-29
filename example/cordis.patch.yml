@@ -1,0 +1,16 @@
+# Example configuration for @local/dsh-task-gate.
+# Install the bundle first, then edit the task-gate row in DSH if these
+# defaults differ from what you need.
+- insert:
+    - id: task-gate
+      name: '@local/dsh-task-gate'
+      config:
+        enabled: true
+        enforcement: soft
+        allow_waiver: false
+        require_gate_confirmation: true
+        command_timeout_ms: 600000
+        max_log_chars: 12000
+        contract_max_chars: 1200
+        extra_exclude: []
+        output_patterns: []

@@ -1,0 +1,7 @@
+node_modules/
+.dsh/
+test-results.txt
+coverage/
+*.log
+.DS_Store
+Thumbs.db

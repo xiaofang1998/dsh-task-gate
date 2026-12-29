@@ -1,0 +1,6 @@
+- insert:
+    - id: task-gate
+      name: '@local/dsh-task-gate'
+      config:
+        enabled: true
+        enforcement: soft
