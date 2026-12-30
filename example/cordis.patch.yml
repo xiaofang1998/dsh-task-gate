@@ -14,3 +14,18 @@
         contract_max_chars: 1200
         extra_exclude: []
         output_patterns: []
+        execution_grounding:
+          enabled: true
+          detect_unverified_tool_failure: true
+          detect_unverified_completion: true
+          detect_stagnation: true
+          recovery_mode: auto
+          max_recoveries_per_turn: 1
+          max_recoveries_per_task: 3
+          repeated_read_threshold: 3
+          repeated_failure_threshold: 3
+          max_feedback_chars: 300
+          max_ledger_entries: 200
+          persist_verified_facts: true
+          diagnostics: true
+          log_stats: false

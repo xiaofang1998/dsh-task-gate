@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "任务门禁",
-    "description": "把任务目标、计划、清单、阻塞和验收证据按项目保存在 .dsh/tasks，换会话可继续。task_verify 通过当前 Agent 的 pwsh/bash 工具执行检查，沿用会话的审批与沙箱；只有验收范围仍然有效且全部检查通过，task_complete 才写入完成。默认 soft 模式只约束本插件的完成操作，hard 模式还拦截已绑定的 goal 完成；默认移除用户指定的验收项需批准，跳过验证默认关闭，开启后也需用户批准。"
+    "description": "在项目中保存任务计划、进度和验收证据。用 task_open 跨会话继续任务，task_verify 沿用当前会话的审批执行检查。默认 soft 只约束 task_complete，hard 还检查绑定的 goal。支持 Native 和 PTC，默认自动核对执行声明，证据充分时每轮最多纠正一次，observe 仅记录诊断。"
   }
 }

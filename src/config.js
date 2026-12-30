@@ -1,3 +1,5 @@
+import { DEFAULT_EXECUTION_GROUNDING, normalizeExecutionGrounding } from './grounding/config.js'
+
 export const DEFAULT_CONFIG = Object.freeze({
   enabled: true,
   enforcement: 'soft',
@@ -8,6 +10,7 @@ export const DEFAULT_CONFIG = Object.freeze({
   contract_max_chars: 1200,
   extra_exclude: [],
   output_patterns: [],
+  execution_grounding: DEFAULT_EXECUTION_GROUNDING,
 })
 
 function integerIn(value, fallback, min, max) {
@@ -44,5 +47,6 @@ export function normalizeConfig(input = {}) {
     contract_max_chars: Math.min(1200, integerIn(input.contract_max_chars, DEFAULT_CONFIG.contract_max_chars, 400, 1200)),
     extra_exclude: [...new Set(extra.map((item) => item.trim().replace(/\\/g, '/')))],
     output_patterns: [...new Set(outputPatterns.map((item) => item.trim().replace(/\\/g, '/')))],
+    execution_grounding: normalizeExecutionGrounding(input.execution_grounding),
   }
 }

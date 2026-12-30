@@ -4,3 +4,6 @@
       config:
         enabled: true
         enforcement: soft
+        execution_grounding:
+          enabled: true
+          recovery_mode: auto

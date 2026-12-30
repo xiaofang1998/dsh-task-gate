@@ -9,7 +9,7 @@ const files = fs.readdirSync(path.join(root, 'test'))
   .sort()
   .map((name) => path.join('test', name))
 
-const child = spawn(process.execPath, ['--test', ...files], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
+const child = spawn(process.execPath, ['--test', '--test-concurrency=1', ...files], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] })
 let output = ''
 for (const stream of [child.stdout, child.stderr]) {
   stream.setEncoding('utf8')

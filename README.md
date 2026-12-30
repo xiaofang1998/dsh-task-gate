@@ -1,8 +1,14 @@
 # @local/dsh-task-gate
 
-当前版本：`0.1.2`。本版保留原有工具名和架构，并增加面向其他 DSH 插件的可选只读 `taskGate` 服务。
+为 DeepSeek Harness 保存任务计划和验收证据。换会话后用 `task_open` 恢复任务。默认情况下，只有当前验收范围仍然有效且检查全部通过，`task_complete` 才会写入 `done`。
 
-DSH Cordis 插件，用来把长任务的目标、计划、进度、阻塞和验证结果保存到磁盘。换一个会话后可以用 `task_open` 接着做；只有当前验收范围仍然有效且检查全部通过，`task_complete` 才会写入 `done`。
+## v0.2.0 更新
+
+- **执行事实校验** 同时支持 Native 和 PTC。按当前轮次和工具配置核对执行声明，记录真实失败和拒绝。
+- **有限自动纠正** 默认 `recovery_mode: auto`。证据充分时，在轮次结束前补充事实，默认每轮最多一次、每任务最多三次。只想看诊断可设为 `observe`。
+- **只读观测** 通过 `executionGrounding.snapshot(session)` 查看请求阶段、首帧和首个正文耗时、工具活动与输入量。详见[每轮观测](#每轮观测)。
+
+可独立安装。配合 [Codex Memory](https://github.com/xiaofang1998/dsh-codex-memory) 可为记忆提取提供执行证据，也能识别 [Tool Budget](https://github.com/xiaofang1998/dsh-tool-budget) 的工具提升与结果裁剪。
 
 ## 特性
 
@@ -19,6 +25,7 @@ DSH Cordis 插件，用来把长任务的目标、计划、进度、阻塞和验
 - `enforcement=soft` 默认只约束插件自己的完成操作；`enforcement=hard` 额外拦截与当前任务明确绑定的 `update_goal(action=complete)`，共用同一套完成条件。
 - 移除或放宽用户指定的验收项会请求 DSH 用户批准；拒绝后不改状态。
 - 可用 `allow_waiver` 开启显式跳过验证的例外。只有 DSH 用户审批通过后才会记录 `waived` 和原因，完成记录中的 `waiver_confirmed` 与验证通过分开保存。
+- 新增执行事实账本与一致性检查：识别未经证实的工具故障、测试通过或完成声明、重复只读调用等异常。检测到高置信度矛盾时，通过 DSH 官方 `agent/turn-stopping` 与 `agent.steer` 在同一轮补充一条简短运行时事实反馈；每轮默认最多 1 次、每个任务最多 3 次，`off` / `observe` / `auto` 可切换。正常问答、分析和计划路径不新增工具、提示词或模型请求。
 
 ## 桌面版安装
 
@@ -44,6 +51,9 @@ DSH Cordis 插件，用来把长任务的目标、计划、进度、阻塞和验
       config:
         enabled: true
         enforcement: soft
+        execution_grounding:
+          enabled: true
+          recovery_mode: auto
         allow_waiver: false
         require_gate_confirmation: true
         command_timeout_ms: 600000
@@ -66,6 +76,94 @@ DSH Cordis 插件，用来把长任务的目标、计划、进度、阻塞和验
 | `contract_max_chars` | `1200` | 合同注入上限，代码硬上限 1200。 |
 | `extra_exclude` | `[]` | 追加的验收范围排除 glob，相对于项目根。 |
 | `output_patterns` | `[]` | 追加的测试输出 glob。默认已排除 `*.log`、`*.tmp`、`coverage/**`、`test-results/**`、`playwright-report/**`、`.pytest_cache/**`、`__pycache__/**`、`.nyc_output/**`、`.cache/**`、`*.tsbuildinfo`、`junit*.xml`。 |
+
+### PTC 工具可用性复核
+
+当执行任务中的助手声称 `run_code` 或 `cua_run_code` 不可用，且当前工具列表仍包含该入口时，Task Gate 只统计本轮、同一工具配置下已成功返回的外层调用。若存在真实执行阻碍，反馈不会以成功计数要求继续。读到的源码中出现 timeout 等字样不会单独成为阻碍。成功调用次数无法证明有写入权限或任务已经完成。
+
+`observe` 只记录诊断。`auto` 可在轮次结束前发出纠正，仍受次数、用户意图和证据完整性限制。进度汇报由宿主的 `@deepseek-ai/dsh-progress-updates` 提供，桌面标准和 PTC 预设已声明它。无界面运行时需检查首个请求的 `behavior:progress-updates` 段，缺失时才需在运行配置中挂载一次。
+
+### Execution Grounding & Recovery 配置
+
+`execution_grounding` 是完整关闭或调优自动纠错的一键配置：
+
+```yaml
+execution_grounding:
+  enabled: true
+  detect_unverified_tool_failure: true
+  detect_unverified_completion: true
+  detect_stagnation: true
+  recovery_mode: auto
+  max_recoveries_per_turn: 1
+  max_recoveries_per_task: 3
+  repeated_read_threshold: 3
+  repeated_failure_threshold: 3
+  max_feedback_chars: 300
+  max_ledger_entries: 200
+  persist_verified_facts: true
+  diagnostics: true
+  log_stats: false
+```
+
+| 配置 | 默认值 | 说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 是否启用执行事实记录、检测和恢复。设为 `false` 时本机制完全不接线，恢复原有行为；顶层 `enabled: false` 仍一键停用整个插件。 |
+| `detect_unverified_tool_failure` | `true` | 检查模型声称刚刚调用工具失败、工具不存在或所有工具不可用，但本轮没有对应工具请求、执行或错误记录。区分证据不足（账本不完整或溢出），不会直接判为虚构。 |
+| `detect_unverified_completion` | `true` | 检查声称已修改、已修复、测试通过或任务完成但缺少执行/验证证据，复用 Task Gate 的检查与新鲜度判断。 |
+| `detect_stagnation` | `true` | 检查连续相同只读调用、相同条件重复失败、连续表达执行意图却无行动。重复读取在文件修改后自动重置，轮询/复核请求和真实阻塞不会误触发。 |
+| `recovery_mode` | `auto` | `off` 不做检测/恢复；`observe` 只记录诊断；`auto` 在运行时支持 `agent.steer` 时注入纠正反馈。 |
+| `max_recoveries_per_turn` | `1` | 每轮最多自动纠正次数；同时保证同一异常不会反复注入。 |
+| `max_recoveries_per_task` | `3` | 每个绑定任务或每个会话（无任务时）最多自动纠正次数。 |
+| `repeated_read_threshold` | `3` | 相同只读调用 + 相同结果连续出现多少次后视为高置信度停滞。 |
+| `repeated_failure_threshold` | `3` | 相同工具、参数和错误连续出现多少次后视为重复失败。 |
+| `max_feedback_chars` | `300` | 单条运行时反馈最大字符数，建议 100～300；配置允许 100～1000。 |
+| `max_ledger_entries` | `200` | 每个 Agent 的最近调用/事件账本上限；溢出后标记当前轮证据不足，不进行高置信度自动纠正。 |
+| `persist_verified_facts` | `true` | 是否把已验证事实轻量持久化到 `.dsh/tasks/.grounding/` 以支持会话恢复；不保存完整参数、输出正文、思考内容或敏感数据。 |
+| `diagnostics` | `true` | 是否保留最近异常和恢复动作诊断（供 `executionGrounding` 服务查询）。 |
+| `log_stats` | `false` | 是否输出少量计数日志，不记录工具参数、结果或反馈正文。 |
+
+### 检测与恢复语义
+
+- **事实来源**：插件只观察 DSH 运行时事件，不解析或改写完整会话历史。`session/event` 提供轮次、步骤、模型请求与工具结果顺序；`tools/result` 的规范化 `value` 优先于模型可见文本，因此 Tool Budget 裁剪后的结果仍按真实执行状态判断；`tool/ptc-dispatch-start` / `tool/ptc-dispatch` 与嵌套 `tools/result` 识别 PTC 内部真实调用，并按 `run_code` / `cua_run_code` 根调用隔离环境。
+- **状态区分**：账本区分模型表达意图（最终文本）、模型发出工具请求（`tool/call` 或 PTC 分发开始）、运行时实际执行/返回（`tools/result`、`tool/result`、`tool/ptc-dispatch`）和目标验证（Task Gate 的 `task_verify` / `task_complete`）。文件读取、写入/修改、测试命令和退出码独立归一化。
+- **真实阻塞保留**：权限拒绝、用户取消、审批拒绝/取消/不可用、超时、外部服务不可用等真实结果会原样记录为 blocker，不自动重放有副作用的调用，也不会把它们改写成“工具正常”。如果模型把真实阻塞误报成“所有工具不可用”，只纠正表述，不重放工具。
+- **自动恢复接口**：当前 DSH `0.4.0-rc.1` 提供官方 `agent/turn-stopping` 串行事件与 `agent.steer(UserMessage)`；两者都已通过真实 AgentLoop 验证。反馈以 `source.kind: "execution-grounding"`、`form: "notice"` 注入到下一模型步骤，保留原会话日志，不改写历史消息。若宿主没有可用的 `agent.steer`，`auto` 会退化为记录诊断而不注入。`agent/request-finish` 不作为结束前声明检查点，因为该时机 assistant 消息尚未提交且重试不会自动加入新的纠正上下文。
+- **当前请求优先**　仅在本轮用户明确要求执行时检查声明。旧任务绑定不会覆盖暂停、禁止执行、仅分析或能力咨询。跳过能识别的历史复述、引用和假设。语言判断依赖启发式规则，可能漏判或误判。
+- **低干扰反馈**　`observe` 只记诊断。即使选择 `auto`，单纯表达意图、连续失败也只记诊断。纠正反馈陈述运行时事实，不要求模型写入或重试。用户要求复核时，重复读取不会触发纠正。
+- **结果时序**　用调用 ID 将原生和 PTC 子调用关联到最终结果事件。只读命令成功不能证明文件已修改。检查目标路径和本轮修改时间，文件时间只作辅助证据，不能证明写入者。写入后旧测试失效，后续失败或未知结果会覆盖旧通过。旧版 v1 账本仅继承恢复计数，v2 按环境指纹恢复有效事实。
+- **诊断含义**　`steered` 表示已发反馈。`lastRecoveryOutcome.outcome` 为 `unresolved`、`claim_not_repeated`、`execution_resumed` 或 `task_completed`。仅回复“好的”对应声明未再出现。恢复执行需要新的成功调用。完成需要对应的 `task_complete` 成功、阶段为 `done` 且验证有效。另可检查 `resultCount`、`executionResumed` 和 `taskCompleted`。
+- **历史故障失效**：新建/恢复会话、预设变化、Native/PTC 切换、`tools/change`、实际工具集合变化、插件重新挂载、工具出现新的成功返回都会使相关历史故障结论失效或被重新评估。持久化事实带工具集/预设/模式指纹，恢复时指纹不一致则丢弃旧事实，只保留恢复次数等计数。历史消息本身不被篡改。
+- **Tool Budget 协作**：`tools/result` 保留规范值；裁剪标记不会被当成失败。未被当前披露但可通过 `tool_budget` 提升的工具会被识别为“存在但尚未披露”，不会因模型声称不存在而误判；提升后的成功返回会清除旧故障。PTC 模式使用程序入口与已确认的内部工具说明。
+- **Codex Memory 协作**：提供可选 `executionGrounding.factsFor(session)`；`dsh-codex-memory` 在 `execution_grounding_integration_enabled: true` 时读取运行时确认事实，优先于助手自述，并过滤仅有助手消息证据的具体工具/环境故障声明，避免自动固化为长期记忆。没有该服务时完全跳过，不形成强制依赖。
+
+### 存储与诊断
+
+持久化位于项目根 `.dsh/tasks/.grounding/`（已被 Task Gate 验收范围排除）：
+
+```
+.dsh/tasks/.grounding/
+  sessions/<session-id-sha256>.json   # 环境指纹、恢复次数、紧凑 verified facts
+  tasks/<task-id>.json                # 每个任务的自动恢复计数
+```
+
+会话文件只保存工具名/环境/状态/退出码/错误码/相对路径、测试成败、轮次序号和指纹；不保存完整参数、命令正文、stdout/stderr、模型思考或消息原文。写入只在轮次结束/恢复发生时异步合并，正常路径不会每次工具调用都落盘。读取和写入均有大小/条数上限。
+
+启用后可选择读取 `ctx.get('executionGrounding', false)`：
+
+- `snapshot(session, { limit })`：返回当前工具集/模式/预设、最近紧凑执行记录、验证事实、恢复计数、诊断与 `capabilities.autoRecovery`。
+- `factsFor(session, { limit })`：只返回已验证的紧凑事实，供记忆/诊断按需读取。
+- `diagnostics(session)`：返回检测到的异常、注入动作、恢复结果和耗时统计。
+- `flush()`：等待当前挂起的异步持久化完成，测试和优雅退出时可使用。
+
+`taskGate` 服务同时保留 `current(session)`，并新增只读 `grounding(session)` 便捷入口；两个服务都不新增或修改模型工具。
+
+### 已验证边界与限制
+
+- 自动恢复使用官方公开扩展点，不修改 DSH 核心。当前已验证版本为 `0.4.0-rc.1`；更高版本若改变 `turn-stopping` / `steer` 语义，需要重新验证，缺少 `steer` 时只能 observe。
+- 声明识别是确定性的启发式规则（中英文常见表达），不是语义证明；为了避免误伤正常问答，使用了显式时间/任务上下文、否定词、假设/计划语句过滤。证据不足、账本溢出或插件在轮次中途挂载时不会自动纠正。
+- 若自动恢复次数用尽而模型仍坚持错误结论，插件不能改写已生成的最终助手消息；它会正常结束轮次，并在 `diagnostics.lastRecoveryOutcome` 中标记 `unresolved`，由服务/日志准确报告实际执行记录与未完成工作。这是 DSH 当前接口边界。
+- 工具结果的 `exitCode`/`timedOut`/`aborted`/状态字段优先；对没有结构化值的 PTC 分发结果，从工具内容解析退出码和测试计数，无法解析时按 `isError` 判断。
+- 测试与基准使用隔离的官方 DSH testkit 运行时、临时工作区和脚本模拟模型；不代表真实模型语义质量、Desktop 图形审批界面或长时间跨进程锁压力。
 
 ## 存储结构
 
@@ -255,12 +353,16 @@ task_complete({
 
 ## 开发与测试
 
+运行插件无需安装其他两个插件。完整测试会从同级目录 `../dsh-tool-budget` 导入联动用例，请把两个仓库放在同一父目录下。`npm run test:report` 会复跑测试并生成本地 `test-results.txt`。
+
 ```powershell
 Set-Location <插件目录>
-node --test test/*.test.js
+npm test
+npm run test:report
+node tools/grounding-bench.mjs
 ```
 
-测试使用临时 Git 项目、真实的本地命令执行，以及模拟 DSH 工具服务的测试上下文。覆盖：
+测试使用临时 Git 项目、真实的本地命令执行、模拟 DSH 工具服务的测试上下文，以及隔离的官方 AgentLoop testkit + 脚本模拟模型。覆盖：
 
 - 创建任务 → 更新计划 → 检查失败 → 修复并通过 → 修改文件后旧结果失效 → 重新验证 → 完成；
 - 新会话 `task_open` 恢复；
@@ -279,8 +381,26 @@ node --test test/*.test.js
 - 门禁变更后合同提示重新验证；
 - `revision_conflict`、`allow_waiver` 用户审批、`task_init` 脚本建议、合同 1200 字符上限；
 - `enabled: false` 停用插件。
+- 执行事实校验的 20 个验收场景：未经证实的读取/写入/全工具故障声明、测试失败/通过、完成证据、权限拒绝、未知工具、超时/取消、PTC 内部调用、Tool Budget 提升与裁剪、重复读取与修改后重读、普通问答/计划、多 Agent 隔离、会话恢复工具集变化、连续同异常、恢复上限、停用/observe/off。
+- 额外真实异常模式：前序读取和命令成功，后续无结构化工具调用却声称客户端工具分发错误；验证一次有效 `agent.steer`、真实工具列表反馈、恢复结果和后续无重复注入。
+- 真实 AgentLoop 下的自动恢复、正常路径零额外请求、失败测试、Task Gate 验收门、工具集变化、同工作区多 Agent、Tool Budget 提升/裁剪。
+- Codex Memory：可选事实输入、运行时确认事实优先、仅有助手证据的故障声明过滤。
 
-当前项目内 `36` 项测试全部通过，`0` 失败。测试输出文件 `test-results.txt` 属于本地生成物，不纳入版本控制。
+测试使用 `--test-concurrency=1`，避免多个依赖真实 PowerShell 退出的测试在并发进程启动时互相干扰。官方 testkit 默认位于 `%TEMP%\dsh-codex-memory-host`，也可用 `GROUNDING_HOST_RUNTIME` 指向隔离的 DSH 包安装目录。测试输出文件 `test-results.txt` 属于本地生成物，不纳入版本控制。
+
+### v0.2.0 首版性能基线（修复前）
+
+下表保留早期测量值。运行 `node tools/grounding-bench.mjs` 可生成当前环境的 `results/execution-grounding-benchmark.json`。本机 DSH `0.4.0-rc.1` 真实 AgentLoop testkit、脚本模拟模型、临时工作区结果：
+
+| 指标 | 结果 |
+| --- | --- |
+| 正常问答（3 轮 × 5 次，启用 vs 停用） | 均为每轮 1 次模型请求；额外模型请求 `0`；额外输入字符 `0` |
+| 正常路径中位耗时 | 启用 `6.064 ms` / 停用 `5.994 ms`，差值约 `0.07 ms`（单次运行波动内） |
+| 异常自动恢复 | 额外 `1` 次模型请求；注入反馈 `152` 字符；额外请求输入字符 `1387`（包含该请求完整上下文） |
+| 账本事件处理（微基准） | 6000 个合成事件约 `36.7 ms`，平均约 `6.12 µs/事件` |
+| 无异常轮次分析（微基准） | 约 `41.3 µs/次` |
+
+正常路径没有新增常驻工具、固定系统提示或额外模型调用；恢复路径的额外请求只在检测到高置信度矛盾时发生。基准使用脚本模型，真实模型费用和时延会因模型、上下文长度和网络而变化。
 
 ### v0.1.1 隔离宿主验证
 
@@ -314,11 +434,23 @@ dsh-task-gate/
     contract.js         # 1200 字符合同
     suggestions.js      # 从 package.json 推断检查
     render.js           # Markdown 渲染
+    grounding/          # 执行账本、声明检测、自动恢复、轻量持久化
   locale/               # en / zh 插件元数据
   icon.svg
   cordis.patch.yml
   example/cordis.patch.yml
-  test/                 # node:test 测试
+  test/                 # node:test 原有测试 + grounding 单元/真实宿主测试
   tools/run-tests.mjs   # 运行测试并生成 UTF-8 test-results.txt
+  tools/grounding-bench.mjs # 真实 AgentLoop 基准与性能结果
+  results/              # 本地运行基准后生成
   test-results.txt      # 最近一次测试输出
 ```
+
+### 每轮观测
+
+`executionGrounding.snapshot(session).metrics` 提供已提交步骤的最近、最高和累计输入 token（含已报告的缓存）、窗口、外层文本字符数、未提交尝试与服务重试次数、首次写工具成功和首次测试步号，以及首次写入前含读取的步数。并行读取按步计数。Shell 可能另有副作用，未发现写工具不能证明文件未变。这些统计在新轮次重置，不注入模型消息。
+
+
+相对本轮开始的毫秒数包括 `firstStreamMs`（已提交响应的第一帧）、`firstToolMs`（工具调用开始生成）、`firstTextMs`（首个非空正文块）和 `firstWriteMs`（首次明确的写工具成功）。缺少时间时保留 null。第一帧可能早于用户看到的文本，重试前的失败尝试单独计数。
+
+`executionGrounding.snapshot(session).live` 报告当前请求的阶段、帧数、请求时长与距上一帧的毫秒数。阶段包括 waiting、stream、reasoning、text、tool-call。tool-pending 表示有尚未返回的工具请求，可能正在等待审批。轮次结束返回 null。仅读取宿主事件类型，不记录生成内容，不添加模型请求。识别单条 `node tests/example.js` 测试脚本时使用独立的退出状态。

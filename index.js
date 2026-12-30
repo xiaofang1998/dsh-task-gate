@@ -36,6 +36,7 @@ import { runChecks } from './src/verify.js'
 import { evaluateCompletion, evaluateWaiver } from './src/gate.js'
 import { buildContract, contractNextAction } from './src/contract.js'
 import { suggestChecks } from './src/suggestions.js'
+import { createGroundingRuntime } from './src/grounding/runtime.js'
 
 export const name = 'task-gate'
 export const inject = ['tools', 'systemPrompt']
@@ -66,7 +67,7 @@ const CHECK_SCHEMA = {
     expected_exit_code: { type: 'integer', description: 'Expected exit code. Default 0.' },
     output_match: { type: 'string', description: 'Optional JavaScript regular expression matched against combined stdout and stderr.' },
     output_globs: { type: 'array', items: { type: 'string' }, description: 'Paths created by this check that are test output, not source.' },
-    timeout_ms: { type: 'integer', minimum: 1000, maximum: 3600000 },
+    timeout_ms: { type: 'integer', description: '1000..3600000 ms, validated when a check is saved.' },
     source: { type: 'string', enum: ['user', 'agent', 'suggested'], description: 'user gates are locked and need user confirmation to remove or loosen.' },
   },
 }
@@ -359,6 +360,17 @@ export function apply(ctx, input = {}) {
   if (!config.enabled) return
   let stopped = false
   const active = () => !stopped && config.enabled
+  const grounding = config.execution_grounding?.enabled
+    ? createGroundingRuntime({
+        ctx,
+        config,
+        taskApi: { currentTask, computeFreshness },
+      })
+    : null
+
+  if (grounding && typeof ctx.provide === 'function') {
+    ctx.provide('executionGrounding', grounding.service)
+  }
 
   // Read-only optional service for loosely coupled consumers such as
   // dsh-codex-memory. It replaces no tool and keeps the existing tool contract.
@@ -369,6 +381,13 @@ export function apply(ctx, input = {}) {
         try {
           const bound = currentTask(session, ctx)
           return bound ? statusPayload(bound.task, bound.root, config) : null
+        } catch {
+          return null
+        }
+      },
+      grounding(session) {
+        try {
+          return grounding?.service.snapshot(session) ?? null
         } catch {
           return null
         }
@@ -1011,6 +1030,7 @@ export function apply(ctx, input = {}) {
 
   const disposers = []
   ctx.effect(() => {
+    try { grounding?.attach() } catch (error) { ctx.logger?.warn?.(`task-gate grounding attach unavailable: ${error?.message ?? error}`) }
     for (const definition of tools) disposers.push(ctx.tools.register(definition))
     disposers.push(ctx.systemPrompt.section({
       name: 'task-gate:contract',
@@ -1054,6 +1074,7 @@ export function apply(ctx, input = {}) {
     }, { global: true })
     return () => {
       stopped = true
+      try { grounding?.dispose() } catch {}
       try { offGate?.() } catch {}
       for (const dispose of disposers.splice(0)) {
         try { dispose?.() } catch {}

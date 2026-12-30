@@ -22,6 +22,13 @@ export function writeProjectFile(root, rel, content) {
 function runShell(shell, command, cwd, signal) {
   return new Promise((resolve) => {
     const isWindows = process.platform === 'win32'
+    const env = { ...process.env }
+    const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'Path'
+    // npm prepends local node_modules/.bin directories to PATH. On Windows a
+    // batch shim such as node.cmd can swallow a child exit code, which would
+    // make verification tests observe 0 instead of the command's real code.
+    // Use the exact Node running the tests so real shell exit codes survive.
+    env[pathKey] = `${path.dirname(process.execPath)}${path.delimiter}${env[pathKey] ?? ''}`
     let executable
     let args
     if (shell === 'pwsh') {
@@ -35,7 +42,7 @@ function runShell(shell, command, cwd, signal) {
     }
     let child
     try {
-      child = spawn(executable, args, { cwd, env: process.env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+      child = spawn(executable, args, { cwd, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     } catch (error) {
       resolve({ spawnError: error, exitCode: null, stdout: '', stderr: '' })
       return
